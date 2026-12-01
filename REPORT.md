@@ -1,0 +1,105 @@
+# Báo cáo Lab Day 17 — Agent Knowledge Base
+
+> Sao chép tệp này thành `REPORT.md` ở gốc repo. Tối đa 4 trang. Mỗi nhận định nên dẫn về một con số hoặc một câu hỏi cụ thể (`q11`, `q14`…).
+
+**Họ tên:** Nguyễn Văn Lâm · **MSSV:** 2A202604115 · **Provider / model:** `LLM_PROVIDER=anthropic`, `MODEL_STRONG=claude-sonnet-5-5`, `MODEL_FAST=claude-haiku-5-5`
+
+## 0. Đọc repo (mục 0.1)
+
+1. **Vì sao benchmark công bằng giữa các hệ thống? Token của các thread song song được cộng vào đâu?**
+   - **Công bằng giữa các hệ thống:** Mọi hệ thống đều gọi qua cùng `llm.chat()` trong `kb/llm.py` (cùng provider, cùng model `MODEL_STRONG`/`MODEL_FAST`, cùng cơ chế `max_tokens`), và các hệ thống có retrieval đều dùng chung hàm `generate()` cùng prompt `ANSWER_SYSTEM` (`max_tokens=500`) trong `kb/flat_rag.py`. Do đó khác biệt kết quả chỉ đến từ ngữ cảnh đầu vào. Ngoài ra, khi cache hit trong `llm.chat()`, thời gian gốc `row["sec"]` vẫn được cộng lại vào `Usage.seconds`; trong `kb/benchmark.py` (`run_one()`), `llm.reset_usage()` được gọi ngay sau khi hệ thống chạy xong nên token/chi phí của `judge()` không bị tính vào hệ thống.
+   - **Cộng token từ các thread song song:** Mỗi thread giữ một bộ đếm `Usage` riêng thông qua `threading.local()` (`_local`). Trong `llm.imap()`, biến `parent = usage()` trỏ tới bộ đếm của thread gọi hàm; mỗi worker trong `ThreadPoolExecutor` gọi `reset_usage()` trước khi chạy, rồi trong khối `finally` lấy `child = reset_usage()` và gộp vào `parent` dưới `_lock` bằng `_merge(parent, child)`.
+
+2. **Metadata của một trang trong `data/raw/`; `prev/next`, `links`, `symbols` dùng ở phần nào?**
+   - **Metadata:** Mỗi tệp `data/raw/<slug>.md` có 7 trường trong header front-matter (`kb/crawl.py`, `render()`): `url`, `title`, `section`, `prev`, `next`, `links`, `symbols`. Khi nạp qua `read_page()`, dict trang có thêm `slug` và `markdown`.
+   - **Mục đích sử dụng:**
+     - `links` và `next` dùng ở **Part 3** (`kb/agentic_rag.py`, `tool_follow_links()`) để agent lần theo các trang được liên kết hoặc trang kế tiếp.
+     - `section`, `next`, `links`, `symbols` dùng ở **Part 5** (`kb/graph_build.py`, `deterministic_layer()`) để dựng các cạnh không cần LLM: `IN_SECTION`, `NEXT`, `LINKS_TO`, `MENTIONS` và `MEMBER_OF` (tách `Object` từ `Symbol`). (`prev` được crawl để giữ đủ thông tin điều hướng trang.)
+
+3. **Các loại câu hỏi trong `questions.json`; loại nào bạn đoán flat RAG sẽ thua (ghi lại để đối chiếu ở mục 7)?**
+   - `data/questions.json` có **25 câu** chia thành **6 loại (`type`)**: `single_hop` (13), `multi_hop` (4), `cross_component` (3), `aggregation` (2), `unanswerable` (2), `conflict` (1).
+   - **Dự đoán:** `flat` RAG (lấy top-6 chunk BM25 một lần) có thể ổn ở `single_hop` (và nếu prompt từ chối tốt thì cả `unanswerable`), nhưng nhiều khả năng sẽ thua ở:
+     - `conflict` (`q11`): cần đồng thời nhiều trang mâu thuẫn nhau (`graph-nexus-features-pdf-export`, `graph-nexus-about-security`, `graph-nexus-integrations-third-party-libraries`), top-6 chunk dễ nghiêng về một phía.
+     - `multi_hop` và `cross_component`: cần tổng hợp từ 2–3 trang liên kết gián tiếp hoặc tách biệt component (ví dụ `q14` trỏ từ trang React sang trang JS Migration Guide).
+     - `aggregation`: thông tin có thể bị rải qua nhiều section/chunk vượt quá giới hạn top-6.
+
+## 1. Khám phá corpus
+
+| Section | Số trang |
+|---|---|
+| `timeline-js` | 24 |
+| `timeline-react` | 21 |
+| `examples` | 13 |
+| `features` | 12 |
+| `installing` | 10 |
+| `basics` | 8 |
+| `best-practices` | 7 |
+| `integrations` | 6 |
+| `about` | 5 |
+| `graph-nexus` | 3 |
+| `site` | 1 |
+| **Tổng** | **110** |
+
+- **Trang dài nhất / ngắn nhất** (theo độ dài `markdown`): dài nhất `graph-nexus-timeline-js-api` (41,246 ký tự), kế tiếp `graph-nexus-timeline-react-api` (34,757) và `graph-nexus-api` (19,027); ngắn nhất `examples-teammessages` (105 ký tự), kế tiếp `examples-projecttimeline` (119) và `examples-servicemap` (121).
+- **Số cặp gần trùng** (Jaccard trên shingle 5 từ ≥ 0.5): **16 cặp khác section** đều giữa `timeline-js` và `timeline-react` (cao nhất `handling-time`: 0.978, `time-zones`: 0.967, `entities`: 0.853); ngoài ra có 1 cặp cùng section trong `installing` (`using-graph-nexus-with-react` ↔ `...-with-vue`: 0.568).
+- **Top symbol API** (số trang xuất hiện): `Chart.load` (12), `Chart.layout` (10), `Chart.foreground` (8), tiếp theo nhóm 6 trang gồm `Graph.neighbours`, `Chart.expand`, `Chart.merge`, `Chart.options`, `Chart.setProperties`.
+
+Nhận xét (2–4 câu): Corpus có tỉ lệ trùng lặp rất cao giữa `timeline-js` và `timeline-react` (16 cặp gần trùng, Jaccard tới 0.978), nên top-k chunk retrieval dễ bị bão hoà bởi các bản sao gần giống nhau. Độ dài trang rất lệch (105 đến 41,246 ký tự) và nhiều kiến thức nằm rải qua nhiều trang liên kết nhau (như `timeline-react-migration` trỏ sang `timeline-js-migration`), khiến truy hồi top-k một lần dễ bỏ sót ngữ cảnh. Ngoài ra còn có mâu thuẫn rải giữa các trang (ví dụ `graph-nexus-features-pdf-export` ghi *"Dependencies: None"* trong khi `graph-nexus-about-security` ghi xuất PDF cần *PDFKit* / *SVG-to-PDFKit*), nên nếu chỉ lấy được chunk từ một phía thì LLM sẽ trả lời sai.
+
+## 2. Chunking, BM25, flat RAG
+
+| Câu hỏi | Gold page | `fixed` top-6 có gold? | `heading` top-6 có gold? |
+|---|---|---|---|
+| … | … | … | … |
+
+Vì sao breadcrumb và tokenizer tách `camelCase` giúp BM25?
+
+## 3. Agentic loop
+
+| Câu | Số bước | Chuỗi hành động | Dừng vì |
+|---|---|---|---|
+| (dừng ngay bước 1) | | | |
+| (phải `follow_links`) | | | |
+| q24 hoặc q25 | | | |
+
+Agentic tốn thêm bao nhiêu lời gọi LLM / token so với flat?
+
+## 4. Compiled wiki
+
+- Dòng `CONFLICT:` tìm được (trích nguyên văn) và kết quả kiểm tra trên trang gốc: …
+- Chi phí index wiki (`out/index_costs.json`): … lời gọi, … token vào / … token ra.
+
+## 5. Knowledge graph
+
+| Loại node / quan hệ | Số lượng | Lớp |
+|---|---|---|
+| … | … | … |
+
+- Tỉ lệ triple bị loại: sai ontology …%, sai evidence …%.
+- 3 triple hữu ích nhất: …
+- 1 triple sai lọt qua bộ lọc, và vì sao lọt: …
+
+## 6. GraphRAG
+
+- q11: trang nào lọt vào subgraph? So với top-6 của flat: …
+- Bỏ hub cut-off thì sao (số node, chất lượng câu trả lời): …
+
+## 7. Benchmark
+
+Dán bảng chính từ `out/benchmark.md`:
+
+| system | accuracy | gold-page recall | latency (s) | LLM calls | tokens in / out | cost / q (USD) | errors |
+|---|---|---|---|---|---|---|---|
+
+1. Hệ thống thắng ở từng loại câu, và vì sao (1–2 câu cụ thể làm dẫn chứng): …
+2. Recall có giải thích được accuracy không? Trường hợp recall cao mà vẫn sai: …
+3. Điểm hoà vốn của wiki / graph (cách tính và kết quả): …
+4. Kiểm tra tay 5 câu: đồng ý với judge …/5. Thiên lệch có thể có khi judge cùng model với generator: …
+
+Giới hạn của kết quả (cỡ mẫu, số lần chạy, giá token có thật hay placeholder): …
+
+## 8. Khuyến nghị
+
+> *"Với một bộ tài liệu SDK thật của công ty, tôi sẽ chọn … vì …"*
+
+(3–5 câu, dựa trên số liệu ở mục 7.)
