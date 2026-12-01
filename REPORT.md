@@ -111,20 +111,52 @@ Tổng **971 node** và **3,807 cạnh** (chi phí index toàn bộ 110 trang: 1
 
 ## 7. Benchmark
 
-Dán bảng chính từ `out/benchmark.md`:
+Bảng chính từ `out/benchmark.md` (25 câu · generator = `claude-sonnet-5-5`, judge = cùng model, không tính chi phí judge · đơn giá cấu hình strong $2/$10, fast $0.10/$0.50 per 1M tokens):
 
 | system | accuracy | gold-page recall | latency (s) | LLM calls | tokens in / out | cost / q (USD) | errors |
 |---|---|---|---|---|---|---|---|
+| closed_book | 32% | 0% | 10.07 | 1.0 | 1 / 424 | 0.0042 | 0 |
+| flat | 92% | 93% | 4.60 | 1.0 | 629 / 108 | 0.0023 | 0 |
+| agentic | 92% | 92% | 11.34 | 2.4 | 2011 / 309 | 0.0026 | 0 |
+| wiki | 82% | 98% | 5.97 | 1.0 | 1509 / 88 | 0.0039 | 0 |
+| graph | 76% | 85% | 11.35 | 1.0 | 2043 / 109 | 0.0052 | 0 |
+| hybrid | 92% | 98% | 6.39 | 1.0 | 2229 / 111 | 0.0056 | 0 |
 
-1. Hệ thống thắng ở từng loại câu, và vì sao (1–2 câu cụ thể làm dẫn chứng): …
-2. Recall có giải thích được accuracy không? Trường hợp recall cao mà vẫn sai: …
-3. Điểm hoà vốn của wiki / graph (cách tính và kết quả): …
-4. Kiểm tra tay 5 câu: đồng ý với judge …/5. Thiên lệch có thể có khi judge cùng model với generator: …
+Accuracy theo loại câu (`out/benchmark.md`):
 
-Giới hạn của kết quả (cỡ mẫu, số lần chạy, giá token có thật hay placeholder): …
+| type | closed_book | flat | agentic | wiki | graph | hybrid |
+|---|---|---|---|---|---|---|
+| aggregation (n=2) | 25% | 75% | 100% | 75% | 75% | 75% |
+| conflict (n=1) | 50% | 50% | 50% | 50% | 100% | 100% |
+| cross_component (n=3) | 17% | 100% | 83% | 67% | 50% | 100% |
+| multi_hop (n=4) | 25% | 88% | 88% | 88% | 62% | 88% |
+| single_hop (n=13) | 42% | 96% | 96% | 85% | 81% | 92% |
+| unanswerable (n=2) | 0% | 100% | 100% | 100% | 100% | 100% |
+
+1. **Hệ thống thắng ở từng loại câu, và vì sao:**
+   - `single_hop` (n=13), `cross_component` (n=3), `multi_hop` (n=4): `flat` (và `hybrid`, cùng `agentic` ở `single_hop`/`multi_hop`) thắng lớn (96%/100%/88%). Nhờ `heading_chunks` có breadcrumb + tokenizer tách `camelCase`, BM25 của `flat` đã kéo trúng đoạn văn cần tìm (ví dụ `q09`, `q14` đạt 1.0 — trái với dự đoán ở mục 0.1.3 rằng `flat` sẽ thua nhóm `cross_component`). Ngược lại `graph` chỉ đạt 76% chung do mỗi trang trong top-6 chỉ lấy đúng 1 chunk BM25 (ví dụ `q18` 0.0 thiếu `installing-upgrading`, `q14` 0.0).
+   - `aggregation` (n=2): `agentic` thắng **100%** (các hệ thống khác 75%) nhờ vòng lặp `judge` phát hiện thiếu mục `betweenness` ở `q07` rồi tìm bổ sung, trong khi `flat` chỉ kéo được `PageRank` và `EigenCentrality` (0.5).
+   - `conflict` (n=1, `q11`): `graph` và `hybrid` thắng **100%** (tất cả hệ thống khác 50%). `flat` và `wiki` đều có đủ trang nguồn (`recall=1.0`) nhưng trả lời nghiêng về một phía (*PDFKit*) mà không cảnh báo mâu thuẫn (`0.5`), còn `graph`/`hybrid` đặt cạnh đối lập `PDF export -[PART_OF]-> Nexus` và `PDF export -[REQUIRES]-> PDFKit` lên đầu `Facts` nên model chỉ rõ mâu thuẫn (`1.0`).
+   - `unanswerable` (n=2): cả 5 hệ thống retrieval đều **100%** (từ chối chuẩn xác), `closed_book` **0%** (bịa câu trả lời).
+2. **Recall có giải thích được accuracy không? Trường hợp recall cao mà vẫn sai:**
+   - Không hoàn toàn. `wiki` có recall cao nhất (**98%**) nhưng accuracy chỉ **82%** (kém `flat` 92% dù `flat` recall 93%), vì nén trang thành tối đa 10 facts làm rơi chi tiết phụ (như `q18` thiếu *"roughly once a year"* → 0.5; `q09` `recall=1.0` nhưng trả lời không có trong docs → 0.0).
+   - Ví dụ `recall = 1.0` nhưng `score < 1.0`: `flat` ở `q07` (`score=0.5`, thiếu chunk mục `betweenness`), `flat` ở `q11` (`score=0.5`, bỏ sót cảnh báo mâu thuẫn), và `graph` ở `q19` (`score=0.0`, có trang `installing-upgrading` nhưng chọn sai 1 chunk BM25 không chứa mục sửa lỗi TypeScript). Ngược lại `graph` ở `q11` chỉ có `recall=0.67` trong `Passages` nhưng vẫn đạt `1.0` vì fact thứ 3 đã nằm trong `Facts`.
+3. **Điểm hoà vốn của `wiki` / `graph`:**
+   - Công thức: $\text{break-even} = \frac{\text{index\_cost}}{\text{cost/q (baseline)} - \text{cost/q (indexed)}}$.
+   - `wiki` (index **$0.9843**): `$0.00390/câu` — **đắt hơn** cả `flat` (`$0.00234/câu`, chênh `+$0.00156/câu`) lẫn `agentic` (`$0.00261/câu`, chênh `+$0.00130/câu`).
+   - `graph` (index **$1.7159**): `$0.00518/câu` — **đắt hơn** `flat` (`+$0.00283/câu`) lẫn `agentic` (`+$0.00257/câu`); `hybrid` (`$0.00557/câu`) cũng đắt hơn `+$0.00323/câu`.
+   - **Kết luận:** **Không bao giờ hoà vốn** bằng tiết kiệm token lúc hỏi, vì context của `wiki` (1,509 token vào) và `graph`/`hybrid` (2,043–2,229 token vào) dài gấp **2.4×–3.5×** `flat` (629 token vào). Chi phí index chỉ có thể đổi lấy chất lượng ở nhóm câu đặc thù (như `conflict`), không bù được tiền query.
+4. **Kiểm tra tay 5 câu & bootstrap 95% CI:**
+   - **Kiểm tra tay 5 câu:** đồng ý với judge **4/5 (80%)**:
+     - `[closed_book | q04]`: Judge chấm **1.0** — **Không đồng ý** (nên là 0.5): `closed_book` đoán *"arranged in a circle"* thay vì tên arrangement thật trong Nexus là **`lens`**.
+     - `[flat | q07]` (0.5 — thiếu `betweenness`), `[flat | q11]` (0.5 — thiếu cảnh báo mâu thuẫn), `[graph | q18]` (0.0 — từ chối sai), `[hybrid | q09]` (1.0 — đủ 3 ý): **Đồng ý** cả 4 câu.
+   - **Thiên lệch judge cùng model (`claude-sonnet-5-5`):** dễ gặp *self-preference* và thiên lệch ưu tiên câu trả lời trình bày mạch lạc/có cấu trúc dù đoán sai thuật ngữ (như `closed_book | q04` ở trên).
+   - **Bootstrap 95% CI (1,000 lần lấy mẫu lại có hoàn lại trên 25 câu, hiệu `system - flat`):** `closed_book` `[-74.0, -46.0]` pp (diff `-60.0`); `agentic` `[-6.0, +6.0]` pp (diff `0.0`); `hybrid` `[-8.0, +8.0]` pp (diff `0.0`); `wiki` `[-20.0, -2.0]` pp (diff `-10.0`); `graph` `[-32.0, -4.0]` pp (diff `-16.0`). Với $n=25$, cần chênh lệch trên ~8–10 điểm % mới chắc chắn khác 0; `flat`, `agentic` và `hybrid` không khác biệt có ý nghĩa về tổng accuracy.
+
+**Giới hạn của kết quả:** Cỡ mẫu nhỏ ($n = 25$, riêng `conflict` chỉ có 1 câu, `aggregation` 2 câu), chạy 1 lần mỗi hệ thống (cache cố định), judge dùng cùng họ model `claude-sonnet-5-5` với generator, và chi phí USD tính theo giá mặc định trong `.env` ($2/$10 strong, $0.10/$0.50 fast — là giá niêm yết tham chiếu, không phải hóa đơn thực tế từ nhà cung cấp API).
 
 ## 8. Khuyến nghị
 
-> *"Với một bộ tài liệu SDK thật của công ty, tôi sẽ chọn … vì …"*
+> *"Với một bộ tài liệu SDK thật của công ty, tôi sẽ chọn **`flat` RAG (dùng `heading_chunks` + tokenizer tách `camelCase`)** làm hệ thống mặc định, và cân nhắc nâng cấp lên **`hybrid` (`graph` + `flat`)** nếu tài liệu có nhiều quy tắc tương tác hoặc mâu thuẫn chéo giữa các trang."*
 
-(3–5 câu, dựa trên số liệu ở mục 7.)
+Trên corpus 110 trang này, `flat` đạt accuracy ngang mức cao nhất (**92%**, không khác biệt thống kê so với `agentic` và `hybrid` theo bootstrap 95% CI), nhưng nhanh nhất (**4.60s**), rẻ nhất (**$0.0023/câu**) và tốn **$0 chi phí index** — chứng minh chunking tốt thường thắng kiến trúc phức tạp trên câu hỏi tra cứu API. Tuy nhiên `hybrid` đạt **93.8%** trên nhóm `multi_hop + cross_component + conflict` (so với **87.5%** của `flat`) và là hệ thống duy nhất giữ `92%` tổng thể đồng thời đạt **100%** ở câu `conflict` (`q11`), nên đáng cân nhắc khi hệ thống cần kiểm tra chéo các ngoại lệ hoặc mâu thuẫn tài liệu (chi phí index `$1.72`, `+$0.0032/câu`). Ngược lại, `wiki` (`82%`) và `graph` đơn lẻ (`76%`) vừa đắt hơn vừa kém chính xác hơn `flat` nên không nên dùng độc lập.
