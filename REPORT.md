@@ -101,6 +101,8 @@ Bảng chính từ `out/benchmark.md` (25 câu · `claude-sonnet-5-5` cho genera
 
 **Giới hạn:** Cỡ mẫu nhỏ ($n = 25$, `conflict` chỉ có 1 câu), chạy 1 lần mỗi hệ thống, judge dùng cùng model với generator, và chi phí USD tính theo giá mặc định tham chiếu trong `.env` (không phải hóa đơn thực tế từ nhà cung cấp API).
 
+**Bonus — Global summaries (`kb.graph_rag --global-eval`):** Dùng `louvain_communities` gom đồ thị thành **13 cộng đồng** (`C00`–`C12`; tóm tắt trên `MODEL_FAST` hết 13 calls, 25,244 in / 7,957 out, **0.0065 USD**). Chạy Map-Reduce trên 2 câu `aggregation` (tổng 27 calls, **0.0017 USD**) đạt **25%** (so với `agentic` 100%, `flat`/`graph`/`hybrid` 75%): `q07` đạt **0.5** (`recall=1.0`, định vị đúng `C04` và nêu được cả `betweenness`, `PageRank`, `eigencentrality` nhưng bị trừ vì ghép thêm `Degree`/`Closeness` từ cạnh `direction`); `q21` đạt **0.0** (từ chối vì bước trích 12 triple/trang ở Part 5 bỏ sót danh sách 17 ngôn ngữ không hỗ trợ). Kết quả cho thấy Global summaries chỉ xây từ triple đồ thị không thay thế được văn bản gốc ở câu hỏi liệt kê chi tiết.
+
 ## 8. Khuyến nghị
 
 > *"Với một bộ tài liệu SDK thật của công ty, tôi sẽ chọn **`flat` RAG (`heading_chunks` + tokenizer tách `camelCase`)** làm hệ thống mặc định, và nâng cấp lên **`hybrid` (`graph` + `flat`)** nếu tài liệu có nhiều quy tắc tương tác hoặc mâu thuẫn chéo giữa các trang."*
