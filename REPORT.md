@@ -104,8 +104,10 @@ Tổng **971 node** và **3,807 cạnh** (chi phí index toàn bộ 110 trang: 1
 
 ## 6. GraphRAG
 
-- q11: trang nào lọt vào subgraph? So với top-6 của flat: …
-- Bỏ hub cut-off thì sao (số node, chất lượng câu trả lời): …
+- **q11: trang nào lọt vào subgraph? So với top-6 của flat:**
+  - Với `HUB_DEGREE=40`, subgraph của `q11` gồm **224 node, 454 cạnh** và **50 trang** (bao gồm đủ cả 3 trang gold: `graph-nexus-features-pdf-export`, `graph-nexus-about-security`, `graph-nexus-integrations-third-party-libraries`, cùng các trang liên kết như `graph-nexus`, `graph-nexus-features-chart-export`, `graph-nexus-installing-using-graph-nexus-with-webpack`...). Trong top-40 `Facts` đã xuất hiện đủ cả 2 phía mâu thuẫn (`PDF export -[PART_OF]-> Nexus` từ `pdf-export` vs `PDF export -[REQUIRES]-> PDFKit` từ `about-security` và `third-party-libraries`). Top-6 đoạn văn (`MAX_PAGES=6`) của `graph` gồm `graph-nexus`, `features-pdf-export`, `features-chart-export`, `integrations-third-party-libraries`, `features-right-to-left-text`, `best-practices-image-formats`; `--hybrid` kéo thêm `about-security` từ `flat` top-4 và trả lời chỉ rõ mâu thuẫn kèm trích dẫn cả 3 trang gold.
+  - So với `flat` top-6 (`heading`: `integrations-third-party-libraries`, `about-security`, `basics-architecture`, `graph-nexus`, `features-chart-export`, `features-pdf-export`): `flat` lấy đủ cả 3 trang gold ở dạng đoạn văn, còn `graph` mở rộng tới 50 trang và đưa sẵn cạnh quan hệ tường minh (`REQUIRES`, `PART_OF`) vào phần `Facts`.
+- **Bỏ hub cut-off thì sao (số node, chất lượng câu trả lời):** Khi bỏ giới hạn `HUB_DEGREE`, subgraph của `q11` phình gần gấp đôi lên **412 node, 1,122 cạnh** và kéo theo **95/110 trang** (~86% toàn corpus). Với `q11`, top-6 đoạn văn vẫn trụ được nhờ điểm BM25 và `_edge_score`, nhưng việc lan qua các node bậc cao làm nhiều trang không liên quan (Timeline, Examples...) chen vào subgraph, gây loãng tập fact và giảm độ tập trung ngữ cảnh.
 
 ## 7. Benchmark
 
