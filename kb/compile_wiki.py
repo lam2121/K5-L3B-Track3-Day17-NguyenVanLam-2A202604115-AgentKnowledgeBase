@@ -168,9 +168,9 @@ def compile_topic(topic: str, member_facts: list[tuple[str, str]], related_facts
         f"Related facts (from OTHER pages — check for contradictions with member facts):\n"
         f"{fmt(related_facts)}\n\n"
         f"Near-duplicate pages merged into canonical:\n{dup_text}\n\n"
-        "Write the markdown wiki article now:"
+        "Write a complete, concise markdown wiki article (be sure to finish ## Conflicts and caveats and ## Related topics):"
     )
-    return llm.chat(prompt, system=COMPILE_SYSTEM, tier="strong", max_tokens=1600).strip()
+    return llm.chat(prompt, system=COMPILE_SYSTEM, tier="strong", max_tokens=8192).strip()
 
 
 def build(limit: int | None = None) -> dict:

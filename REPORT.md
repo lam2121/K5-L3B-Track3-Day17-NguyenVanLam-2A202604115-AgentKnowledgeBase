@@ -78,18 +78,29 @@ Agentic tốn thêm bao nhiêu lời gọi LLM / token so với flat?
 
 ## 4. Compiled wiki
 
-- Dòng `CONFLICT:` tìm được (trích nguyên văn) và kết quả kiểm tra trên trang gốc: …
-- Chi phí index wiki (`out/index_costs.json`): … lời gọi, … token vào / … token ra.
+- Dòng `CONFLICT:` tìm được (trích nguyên văn từ `data/wiki/export.md` / `_lint.md`):
+  > `CONFLICT: PDF export is built into Nexus and needs no dependency, import or script tag [graph-nexus-features-pdf-export] vs PDF export uses PDFKit (optionally SVG-to-PDFKit) [graph-nexus-integrations-third-party-libraries] and requires importing PDFKit and optionally SVG-to-PDFKit as plugins [graph-nexus-about-security].`
+  - **Kiểm tra trên trang gốc:** chính xác 100%. `data/raw/graph-nexus-features-pdf-export.md` ghi *"Dependencies: None. The PDF writer is built into Nexus..."*, trái ngược với `data/raw/graph-nexus-about-security.md` (*"Using PDF chart export requires importing PDFKit and optionally SVG-to-PDFKit as third-party plugins"*) và `data/raw/graph-nexus-integrations-third-party-libraries.md` (*"PDF export uses PDFKit and can also use SVG-to-PDFKit"*). Tổng cộng `_lint.md` phát hiện **35 dòng `CONFLICT`** trên 22 chủ đề (cùng 16 trang trùng lặp đã gộp).
+- Chi phí index wiki (`out/index_costs.json`): **132** lời gọi (110 fast + 22 strong), **307,874** token vào / **135,646** token ra (753.3s LLM time, ước tính **$0.9843**).
 
 ## 5. Knowledge graph
 
+Tổng **971 node** và **3,807 cạnh** (chi phí index toàn bộ 110 trang: 110 lời gọi strong, 69,376 token vào / 157,711 token ra, **$1.7159**):
+
 | Loại node / quan hệ | Số lượng | Lớp |
 |---|---|---|
-| … | … | … |
+| Node `Symbol` / `Page` / `Section` / `Object` | 266 / 110 / 11 / 11 | `deterministic` |
+| Node thực thể LLM (`Feature`, `Option`, `Value`, `Method`, `Component`, `Library`, `Mode`, `Event`) | 142 / 121 / 119 / 57 / 40 / 35 / 31 / 28 | `llm` |
+| `MENTIONS` / `LINKS_TO` / `MEMBER_OF` / `IN_SECTION` / `NEXT` | 434 / 347 / 256 / 110 / 95 | `deterministic` |
+| `CONFIGURED_BY` / `PART_OF` / `REQUIRES` / `DEFAULT_IS` / `ALTERNATIVE_TO` / `INCOMPATIBLE_WITH` / `IGNORES` / `REPLACED_BY` | 292 / 156 / 145 / 107 / 31 / 26 / 25 / 16 (tổng 798) | `llm` |
+| `MENTIONED_IN` / `RELATED` | 1,039 / 728 | `derived` |
 
-- Tỉ lệ triple bị loại: sai ontology …%, sai evidence …%.
-- 3 triple hữu ích nhất: …
-- 1 triple sai lọt qua bộ lọc, và vì sao lọt: …
+- **Tỉ lệ triple bị loại** (trên 801 triple thô do LLM sinh ra): sai ontology (quan hệ ngoài `RELATIONS` / rỗng) **0.00%** (0/801; không có type ngoài `ENTITY_TYPES`), sai evidence (`evidence_ok` False) **0.37%** (3/801), giữ lại **798/801** (99.63%).
+- **3 triple hữu ích nhất:**
+  1. `3D view -[INCOMPATIBLE_WITH]-> map mode` (`[graph-nexus-features-3d-view]`, *"Map mode is always 2D: `view3d` is ignored while a map is shown."*)
+  2. `PDF export -[REQUIRES]-> PDFKit` (`[graph-nexus-integrations-third-party-libraries]`, *"PDF export uses PDFKit and can also use SVG-to-PDFKit."*)
+  3. `map mode -[REQUIRES]-> Leaflet` (`[graph-nexus-about-security]`, *"Using map mode requires importing Leaflet as a third-party plugin."*)
+- **1 triple sai lọt qua bộ lọc, và vì sao lọt:** `fitTo -[DEFAULT_IS]-> A4 portrait` (`[graph-nexus-features-pdf-export]`, evidence: `"'page' - A4 portrait (595 x 842)."`). Thực tế `fitTo` mặc định là kích thước chart trên màn hình (chỉ thành A4 portrait khi truyền `'page'`), nhưng triple vẫn lọt vì `evidence_ok()` chỉ kiểm tra đoạn trích dẫn có xuất hiện trên trang hay không (khớp chuỗi/≥70% từ), không kiểm tra quan hệ `DEFAULT_IS` có đúng ngữ nghĩa của đoạn trích đó hay không.
 
 ## 6. GraphRAG
 
