@@ -68,11 +68,13 @@ Tổng trên 23 câu có gold page trong `questions.json`: `heading` lấy đủ
 
 | Câu | Số bước | Chuỗi hành động | Dừng vì |
 |---|---|---|---|
-| (dừng ngay bước 1) | | | |
-| (phải `follow_links`) | | | |
-| q24 hoặc q25 | | | |
+| `q01` (dừng ngay bước 1) | 1 | `answer(...)` | `sufficient=True` ngay từ lượt truy hồi đầu |
+| `q25` (có `follow_links`, unanswerable) | 4 | `search('Svelte installation graph-nexus')` → `follow_links('graph-nexus')` → `open_page('graph-nexus-installing-installing-graph-nexus')` → `search('svelte')` | Bị kẹt (`added=0` ở bước 4) & chạm `max_steps=4`, `sufficient=False` (từ chối trả lời) |
+| `q24` (unanswerable) | 4 | `search(...)` × 4 | Hết `max_steps=4`, `sufficient=False` (từ chối trả lời) |
 
 Agentic tốn thêm bao nhiêu lời gọi LLM / token so với flat?
+- Khi đủ ngữ cảnh ngay bước 1 (`q01`, `q14`): tốn thêm **+1 lời gọi** (`judge` tầng fast), tăng từ 1 call lên 2 calls (`q01`: 1,522 in / 345 out so với `flat` 915 in / 153 out; `q14`: 2,841 in / 878 out so với `flat` 1,622 in / 545 out).
+- Khi gặp câu không có trong tài liệu (`q24`, `q25`): chạy đủ 4 bước nên tốn **5 lời gọi** (**5×** `flat`) và **10,686–14,577 token vào / 679–1,493 token ra** (gấp **7.4×–12.1×** token vào so với `flat`: 1,444 in ở `q24`, 1,204 in ở `q25`), dù kết quả cuối cùng vẫn từ chối giống `flat`.
 
 ## 4. Compiled wiki
 
