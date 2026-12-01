@@ -50,9 +50,19 @@ Nhận xét (2–4 câu): Corpus có tỉ lệ trùng lặp rất cao giữa `ti
 
 | Câu hỏi | Gold page | `fixed` top-6 có gold? | `heading` top-6 có gold? |
 |---|---|---|---|
-| … | … | … | … |
+| `q01` (single_hop) | `graph-nexus-integrations-webgl` | Có | Có |
+| `q04` (single_hop) | `basics-combos`, `basics-layout-basics` | Có | Có |
+| `q06` (multi_hop) | `features-self-links`, `features-graph-centrality` | Có | Có |
+| `q11` (conflict) | `features-pdf-export`, `about-security`, `integrations-third-party-libraries` | Không đủ (thiếu trang) | Có đủ cả 3 |
+| `q14` (cross_component) | `timeline-react-migration`, `timeline-js-migration` | Có | Có |
+| `q17` (multi_hop) | `features-aggregate-links`, `about-alpha-beta-features` | Có | Có |
+| `q23` (multi_hop) | `about-performance`, `basics-combos`, `basics-layout-basics` | Có | Có |
 
-Vì sao breadcrumb và tokenizer tách `camelCase` giúp BM25?
+Tổng trên 23 câu có gold page trong `questions.json`: `heading` lấy đủ gold pages trong top-6 ở **20/23 câu**, nhỉnh hơn `fixed` (**19/23 câu**, riêng `q11` chỉ `heading` gom đủ cả 3 trang mâu thuẫn vào top-6; trên corpus cũng cho 808 chunk gọn hơn với median 386 ký tự so với 499 chunk median 1200 ký tự của `fixed`).
+
+**Vì sao breadcrumb và tokenizer tách `camelCase` giúp BM25?**
+- **Breadcrumb** (`Page Title > H2 > H3`) gắn trực tiếp tên trang và tên mục vào mọi chunk con. Nhờ đó một đoạn ngắn như *"None. The PDF writer is built into Nexus..."* vốn không nhắc từ *"PDF"* hay *"Dependencies"* vẫn khớp được truy vấn *"PDF export"* / *"Dependencies"* thay vì bị rớt hạng.
+- **Tokenizer tách `camelCase` và `dotted.names`** (ví dụ `GraphNexus.webGLSupport()` → giữ cả cụm lẫn các token con `graphnexus`, `webglsupport`, `web`, `gl`, `support`) giúp BM25 vừa khớp chính xác khi câu hỏi gọi đúng tên API, vừa khớp được khi người dùng hỏi bằng từ rời (*"WebGL support"*).
 
 ## 3. Agentic loop
 
